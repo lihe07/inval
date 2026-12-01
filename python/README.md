@@ -28,3 +28,8 @@ Rust crate of the same name. The full documentation, including what happens
 when Redis goes away, is at https://github.com/lihe07/inval.
 
 MIT or Apache-2.0, at your option.
+
+A synchronous writer can call `publish_invalidation(client, namespace, key)`
+with a redis-py client. This advances the key version, deletes the cached
+value, and publishes the invalidation in one Redis transaction. The caller
+owns the client and handles Redis errors. No event loop is required.

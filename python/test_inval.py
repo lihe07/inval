@@ -6,6 +6,7 @@ import itertools
 import os
 
 import pytest
+import redis
 from redis.asyncio import Redis
 
 import inval
@@ -82,6 +83,17 @@ async def test_mutation_invalidates_every_process(connect, db):
 
     assert await a.query("k", db.load) == 7  # the writer reads its own write
     await eventually(b, db, 7)
+
+
+async def test_sync_publisher_invalidates_subscribed_cache(connect, db):
+    cache = await connect()
+    assert await cache.query("k", db.load) == 0
+    db.store(7)
+
+    with redis.Redis.from_url(URL) as client:
+        await asyncio.to_thread(inval.publish_invalidation, client, cache._namespace, "k")
+        assert client.get(f"{cache._namespace}:ver:k") == b"1"
+    await eventually(cache, db, 7)
 
 
 async def test_failed_mutation_does_not_invalidate(connect, db):
