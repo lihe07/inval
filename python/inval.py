@@ -21,7 +21,7 @@ Without decorators:
 
 A query returns the same object to every caller, so treat it as read-only.
 
-Redis being unreachable is never an error. A disconnected process serves what
+For Cache, Redis being unreachable is never an error. A disconnected process serves what
 it holds, loads the rest itself, and catches up when Redis returns.
 """
 
@@ -74,6 +74,23 @@ def query(key, cache=None):
 
 def mutation(key, cache=None):
     return _decorator(key, cache, Cache.mutation)
+
+
+def publish_invalidation(redis, namespace, key):
+    """Invalidate one key using a synchronous redis-py client.
+
+    The caller owns the client and handles Redis errors. No subscriber or
+    event loop is needed to publish an invalidation.
+    """
+    with redis.pipeline(transaction=True) as pipe:
+        _enqueue_invalidation(pipe, namespace, key)
+        pipe.execute()
+
+
+def _enqueue_invalidation(pipe, namespace, key):
+    pipe.incr(f"{namespace}:ver:{key}")
+    pipe.delete(f"{namespace}:val:{key}")
+    pipe.publish(f"{namespace}:invalidate", key)
 
 
 def _decorator(key, cache, method):
@@ -199,9 +216,7 @@ class Cache:
         """Tells Redis and every other process that `key` changed."""
         try:
             async with self._redis.pipeline(transaction=True) as pipe:
-                pipe.incr(f"{self._namespace}:ver:{key}")
-                pipe.delete(f"{self._namespace}:val:{key}")
-                pipe.publish(f"{self._namespace}:invalidate", key)
+                _enqueue_invalidation(pipe, self._namespace, key)
                 await pipe.execute()
         except (RedisError, OSError):
             return False
